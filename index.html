@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎯 回合对决</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Comic Sans MS', 'Chalkboard SE', 'Segoe UI', cursive;
+      min-height: 100vh;
+      overflow-x: hidden;
+      background: #87CEEB;
+    }
+
+    /* ── Background ── */
+    .bg {
+      position: fixed; inset: 0; z-index: 0;
+      background: linear-gradient(180deg,
+        #5BC8F5 0%, #A8DDF0 44%,
+        #7EC850 44%, #5AAF2E 100%);
+    }
+    .cloud {
+      position: fixed; background: white;
+      border-radius: 60px; opacity: 0.8;
+      animation: drift linear infinite; z-index: 1;
+    }
+    .cloud::before, .cloud::after {
+      content: ''; position: absolute;
+      background: white; border-radius: 50%;
+    }
+    .cloud::before { width: 60%; height: 160%; top: -50%; left: 15%; }
+    .cloud::after  { width: 40%; height: 140%; top: -40%; right: 18%; }
+    @keyframes drift {
+      from { transform: translateX(-260px); }
+      to   { transform: translateX(calc(100vw + 260px)); }
+    }
+
+    /* ── Game layout ── */
+    .game {
+      position: relative; z-index: 2;
+      max-width: 680px; margin: 0 auto;
+      padding: 18px 20px 28px;
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; gap: 14px;
+    }
+
+    /* ── Header ── */
+    .header {
+      width: 100%;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .title {
+      font-size: 2.4rem; font-weight: 900;
+      color: white;
+      text-shadow: 3px 3px 0 #C0392B, -2px -2px 0 #E74C3C;
+      letter-spacing: 5px;
+      pointer-events: none;
+    }
+    .header-btns {
+      position: absolute; right: 0;
+      display: flex; gap: 8px;
+    }
+    .icon-btn {
+      font-family: inherit;
+      font-size: 0.82rem; font-weight: 800;
+      padding: 7px 13px;
+      background: rgba(255,255,255,0.22);
+      border: 2px solid rgba(255,255,255,0.55);
+      border-radius: 12px; color: white;
+      cursor: pointer; letter-spacing: 0.5px;
+      transition: background 0.2s, transform 0.15s;
+      white-space: nowrap;
+    }
+    .icon-btn:hover  { background: rgba(255,255,255,0.38); transform: scale(1.06); }
+    .icon-btn:active { transform: scale(0.96); }
+    .icon-btn.active {
+      background: rgba(255,200,50,0.35);
+      border-color: rgba(255,220,80,0.8);
+    }
+
+    /* ── Round badge ── */
+    .round-badge {
+      background: #E67E22; color: white;
+      font-size: 0.95rem; font-weight: 800;
+      padding: 4px 18px; border-radius: 20px;
+      border: 3px solid white;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+    }
+
+    /* ── Timer ── */
+    .timer-wrap {
+      width: 100%; max-width: 480px;
+      height: 28px;
+      background: rgba(0,0,0,0.2);
+      border-radius: 20px;
+      border: 3px solid rgba(255,255,255,0.4);
+      position: relative; overflow: hidden;
+    }
+    .timer-bar {
+      height: 100%; width: 100%;
+      border-radius: 16px;
+      background: #2ECC71;
+      transition: width 0.95s linear, background 0.3s;
+    }
+    .timer-bar.warn   { background: #E67E22; }
+    .timer-bar.danger { background: #E74C3C; }
+    .timer-num {
+      position: absolute; right: 10px; top: 50%;
+      transform: translateY(-50%);
+      font-size: 0.82rem; font-weight: 900;
+      color: white; text-shadow: 1px 1px 0 rgba(0,0,0,0.4);
+    }
+
+    /* ── Arena ── */
+    .arena {
+      width: 100%; display: flex;
+      justify-content: space-between;
+      align-items: flex-end; gap: 8px;
+    }
+    .fighter {
+      flex: 1; display: flex;
+      flex-direction: column; align-items: center; gap: 8px;
+    }
+    .fighter-label {
+      font-size: 1.05rem; font-weight: 800;
+      color: white; text-shadow: 2px 2px 0 rgba(0,0,0,0.3);
+    }
+    .char-wrap {
+      position: relative; width: 120px; height: 120px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .char {
+      font-size: 5rem; line-height: 1; display: block;
+      user-select: none;
+      filter: drop-shadow(2px 4px 3px rgba(0,0,0,0.22));
+    }
+    .char.anim-bounce { animation: aBounce 0.45s ease; }
+    .char.anim-shake  { animation: aShake 0.45s ease; }
+    .char.anim-recoil { animation: aRecoil 0.28s ease; }
+    .char.dead {
+      filter: grayscale(1);
+      transform: rotate(90deg) translateX(10px);
+      opacity: 0.5;
+    }
+    @keyframes aBounce {
+      0%,100% { transform: translateY(0); }
+      40%     { transform: translateY(-20px); }
+      70%     { transform: translateY(-9px); }
+    }
+    @keyframes aShake {
+      0%,100% { transform: translateX(0) rotate(0); }
+      20%  { transform: translateX(-13px) rotate(-7deg); }
+      40%  { transform: translateX(13px)  rotate(7deg); }
+      60%  { transform: translateX(-8px)  rotate(-3deg); }
+      80%  { transform: translateX(8px)   rotate(3deg); }
+    }
+    @keyframes aRecoil {
+      0%,100% { transform: translateX(0); }
+      35%     { transform: translateX(-12px); }
+    }
+
+    /* Character bubbles */
+    .bubble {
+      position: absolute; top: -46px; left: 50%;
+      transform: translateX(-50%);
+      background: white; border: 3px solid #2C3E50;
+      border-radius: 12px; padding: 4px 11px;
+      font-size: 0.85rem; font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 2px 2px 0 rgba(0,0,0,0.18);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.2s; z-index: 10;
+    }
+    .bubble::after {
+      content: ''; position: absolute;
+      bottom: -10px; left: 50%; transform: translateX(-50%);
+      border: 5px solid transparent;
+      border-top-color: #2C3E50;
+    }
+    .bubble.show { opacity: 1; }
+
+    .think-bubble {
+      position: absolute; top: -46px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255,255,255,0.88);
+      border: 2px dashed #aaa;
+      border-radius: 12px; padding: 4px 11px;
+      font-size: 0.8rem; font-weight: 700; color: #777;
+      white-space: nowrap; pointer-events: none;
+      opacity: 0; transition: opacity 0.3s; z-index: 10;
+    }
+    .think-bubble.show { opacity: 1; }
+
+    /* Bullets bar */
+    .bullets-bar {
+      background: rgba(0,0,0,0.16);
+      border: 2px solid rgba(255,255,255,0.38);
+      border-radius: 20px; padding: 4px 12px;
+      min-height: 32px; min-width: 80px;
+      display: flex; align-items: center;
+      justify-content: center; gap: 3px; flex-wrap: wrap;
+    }
+    .bullet-dot { font-size: 1.2rem; }
+    .no-ammo { font-size: 0.75rem; color: rgba(255,255,255,0.7); font-weight: 700; }
+
+    /* VS */
+    .vs {
+      font-size: 2.6rem; font-weight: 900;
+      color: #F1C40F;
+      text-shadow: 3px 3px 0 #E67E22;
+      animation: vsPulse 1.4s ease-in-out infinite;
+      flex-shrink: 0; align-self: center; padding-bottom: 26px;
+    }
+    @keyframes vsPulse {
+      0%,100% { transform: scale(1) rotate(-4deg); }
+      50%      { transform: scale(1.12) rotate(4deg); }
+    }
+
+    /* ── Result box ── */
+    .result-box {
+      width: 100%; max-width: 480px;
+      background: white; border: 3px solid #2C3E50;
+      border-radius: 18px; padding: 12px 20px;
+      font-size: 0.98rem; font-weight: 700;
+      text-align: center; color: #2C3E50;
+      box-shadow: 3px 3px 0 rgba(0,0,0,0.18);
+      min-height: 56px;
+      display: flex; align-items: center;
+      justify-content: center; line-height: 1.5;
+    }
+
+    /* ── Action buttons ── */
+    .actions {
+      display: flex; gap: 12px;
+      flex-wrap: wrap; justify-content: center;
+    }
+    .btn {
+      font-family: inherit; font-size: 1.1rem; font-weight: 900;
+      padding: 13px 26px; border-radius: 16px;
+      border: 4px solid transparent; cursor: pointer;
+      box-shadow: 0 5px 0 rgba(0,0,0,0.22);
+      transition: transform 0.1s, box-shadow 0.1s;
+      position: relative; top: 0; letter-spacing: 1px;
+    }
+    .btn:hover:not(:disabled)  { transform: scale(1.07); }
+    .btn:active:not(:disabled) { top: 5px; box-shadow: 0 0 0 rgba(0,0,0,0.22); transform: none; }
+    .btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+    .btn-load   { background: #F1C40F; color: #6D4C07; border-color: #D4A017; }
+    .btn-defend { background: #3498DB; color: white;   border-color: #1A6FA8; }
+    .btn-shoot  { background: #E74C3C; color: white;   border-color: #A93226; }
+
+    /* ── Key badge ── */
+    .key-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.18);
+      border: 1.5px solid rgba(0,0,0,0.22);
+      border-radius: 6px;
+      min-width: 22px; height: 22px;
+      font-size: 0.72rem; font-weight: 900;
+      margin-left: 8px; padding: 0 5px;
+      vertical-align: middle;
+      letter-spacing: 0;
+      box-shadow: 0 2px 0 rgba(0,0,0,0.2);
+      line-height: 1;
+    }
+    .btn.key-active {
+      top: 5px !important;
+      box-shadow: 0 0 0 rgba(0,0,0,0.22) !important;
+      filter: brightness(0.92);
+    }
+
+    /* ── Screen flash ── */
+    #flash {
+      position: fixed; inset: 0; pointer-events: none; z-index: 80; opacity: 0;
+    }
+    #flash.red  { background: rgba(231,76,60,0.38);  animation: flashA 0.4s; }
+    #flash.blue { background: rgba(52,152,219,0.32); animation: flashA 0.4s; }
+    @keyframes flashA { 0% { opacity:1; } 100% { opacity:0; } }
+
+    /* ── Projectile ── */
+    .proj {
+      position: fixed;
+      width: 30px; height: 13px;
+      pointer-events: none; z-index: 200;
+      transform: translate(-50%, -50%);
+      border-radius: 7px 5px 5px 7px;
+      background: linear-gradient(90deg, #FFD700 0%, #FF8C00 60%, #FF4500 100%);
+      box-shadow: 0 0 10px #FF6000, 0 0 18px rgba(255,140,0,0.45);
+    }
+    .proj.rtl {
+      border-radius: 5px 7px 7px 5px;
+      background: linear-gradient(90deg, #FF4500 0%, #FF8C00 40%, #FFD700 100%);
+    }
+
+    /* ── Shield ── */
+    .shield-obj {
+      position: fixed; pointer-events: none; z-index: 180;
+      font-size: 3.8rem; line-height: 1;
+      transform: translate(-50%, -50%) scale(0);
+      filter: drop-shadow(0 0 10px rgba(80,180,255,0.9));
+      transition: transform 0.24s cubic-bezier(.175,.885,.32,1.275), opacity 0.22s;
+    }
+
+    /* ── Impact / spark ── */
+    .impact {
+      position: fixed; pointer-events: none; z-index: 210;
+      font-size: 2.6rem; line-height: 1;
+      transform: translate(-50%, -50%);
+      animation: impactPop 0.52s ease forwards;
+    }
+    @keyframes impactPop {
+      0%  { transform: translate(-50%,-50%) scale(0.4); opacity: 1; }
+      45% { transform: translate(-50%,-50%) scale(1.6); opacity: 1; }
+      100%{ transform: translate(-50%,-50%) scale(2.2); opacity: 0; }
+    }
+    .spark {
+      position: fixed; pointer-events: none; z-index: 210;
+      font-size: 2rem; line-height: 1;
+      transform: translate(-50%, -50%);
+      animation: sparkPop 0.42s ease forwards;
+    }
+    @keyframes sparkPop {
+      0%  { transform: translate(-50%,-50%) scale(0.5) rotate(-10deg); opacity: 1; }
+      50% { transform: translate(-50%,-50%) scale(1.4) rotate(15deg);  opacity: 1; }
+      100%{ transform: translate(-50%,-50%) scale(1.8) rotate(0deg);   opacity: 0; }
+    }
+
+    /* ── Pause overlay ── */
+    #pauseOverlay {
+      position: fixed; inset: 0; z-index: 85;
+      background: rgba(0,0,0,0.46);
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none; /* background never blocks clicks */
+      transition: opacity 0.3s;
+    }
+    #pauseOverlay.show { opacity: 1; }
+    .pause-card {
+      pointer-events: all; /* only the card captures clicks */
+      background: white; border: 5px solid #2C3E50;
+      border-radius: 28px; padding: 32px 48px;
+      text-align: center;
+      box-shadow: 6px 6px 0 rgba(0,0,0,0.25);
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+    }
+    .pause-icon  { font-size: 3.2rem; }
+    .pause-label { font-size: 1.5rem; font-weight: 900; color: #2C3E50; }
+    .pause-hint  { font-size: 0.82rem; color: #aaa; margin-top: -8px; }
+    .pause-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+    .btn-pause-action {
+      font-family: inherit; font-size: 1rem; font-weight: 900;
+      padding: 11px 0; width: 100%; border-radius: 14px;
+      border: 3px solid transparent; cursor: pointer;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.18); transition: transform 0.15s;
+    }
+    .btn-pause-action:hover  { transform: scale(1.04); }
+    .btn-pause-action:active { transform: scale(0.97); }
+    .btn-pause-rules   { background: #3498DB; color: white; border-color: #1A6FA8; }
+    .btn-pause-resume  { background: #2ECC71; color: white; border-color: #1A8A4A; }
+
+    /* ── Rules modal ── */
+    #rulesOverlay {
+      position: fixed; inset: 0; z-index: 88;
+      background: rgba(0,0,0,0.52);
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    #rulesOverlay.show { opacity: 1; pointer-events: all; }
+    .rules-card {
+      background: white; border: 5px solid #2C3E50;
+      border-radius: 28px; padding: 30px 36px;
+      max-width: 400px; width: 90%;
+      box-shadow: 6px 6px 0 rgba(0,0,0,0.25);
+      animation: popIn 0.35s cubic-bezier(.175,.885,.32,1.275);
+    }
+    .rules-title {
+      font-size: 1.5rem; font-weight: 900;
+      color: #2C3E50; text-align: center;
+      margin-bottom: 20px;
+    }
+    .rule-row {
+      display: flex; align-items: flex-start;
+      gap: 12px; margin-bottom: 14px;
+    }
+    .rule-icon {
+      font-size: 1.7rem; flex-shrink: 0;
+      width: 36px; text-align: center;
+    }
+    .rule-text { font-size: 0.92rem; color: #333; line-height: 1.5; }
+    .rule-text b { color: #C0392B; }
+    .rules-divider {
+      border: none; border-top: 2px dashed #ddd;
+      margin: 16px 0;
+    }
+    .rules-note {
+      font-size: 0.82rem; color: #888;
+      text-align: center; line-height: 1.6;
+    }
+    .btn-close-rules {
+      font-family: inherit;
+      margin-top: 20px; width: 100%;
+      padding: 12px; font-size: 1rem; font-weight: 900;
+      background: #2ECC71; color: white;
+      border: 3px solid #1A8A4A; border-radius: 14px;
+      cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,0.18);
+      transition: transform 0.15s;
+    }
+    .btn-close-rules:hover  { transform: scale(1.03); }
+    .btn-close-rules:active { transform: scale(0.97); }
+
+    /* ── End screen ── */
+    #endOverlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 90; opacity: 0; pointer-events: none;
+      transition: opacity 0.45s;
+    }
+    #endOverlay.show { opacity: 1; pointer-events: all; }
+    .end-card {
+      background: white; border: 5px solid #2C3E50;
+      border-radius: 28px; padding: 40px 50px;
+      text-align: center;
+      box-shadow: 7px 7px 0 rgba(0,0,0,0.28);
+      animation: popIn 0.38s cubic-bezier(.175,.885,.32,1.275);
+    }
+    @keyframes popIn {
+      from { transform: scale(0.4); opacity: 0; }
+      to   { transform: scale(1);   opacity: 1; }
+    }
+    .end-emo   { font-size: 5rem; }
+    .end-title { font-size: 2rem; font-weight: 900; margin: 10px 0 6px; }
+    .end-sub   { font-size: 0.95rem; color: #666; margin-bottom: 24px; }
+    .btn-restart {
+      font-family: inherit;
+      font-size: 1.1rem; font-weight: 900;
+      padding: 13px 34px; background: #2ECC71; color: white;
+      border: 4px solid #1A8A4A; border-radius: 16px; cursor: pointer;
+      box-shadow: 0 5px 0 rgba(0,0,0,0.2); transition: transform 0.15s;
+    }
+    .btn-restart:hover  { transform: scale(1.06); }
+    .btn-restart:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+
+<div class="bg"></div>
+<div class="cloud" style="width:160px;height:55px;top:6%;animation-duration:22s;animation-delay:-4s;"></div>
+<div class="cloud" style="width:110px;height:40px;top:13%;animation-duration:28s;animation-delay:-14s;"></div>
+<div class="cloud" style="width:220px;height:70px;top:3%;animation-duration:35s;animation-delay:-22s;"></div>
+<div class="cloud" style="width:90px;height:32px;top:19%;animation-duration:19s;animation-delay:-9s;"></div>
+
+<div id="flash"></div>
+
+<div class="game">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="title">🎯 回合对决</div>
+    <div class="header-btns">
+      <button class="icon-btn" onclick="openRules()">📋 规则</button>
+      <button class="icon-btn" id="pauseBtn" onclick="togglePause()">⏸ 暂停</button>
+    </div>
+  </div>
+
+  <div class="round-badge" id="roundBadge">第 1 回合</div>
+
+  <!-- Timer -->
+  <div class="timer-wrap">
+    <div class="timer-bar" id="timerBar"></div>
+    <div class="timer-num" id="timerNum">10</div>
+  </div>
+
+  <!-- Arena -->
+  <div class="arena">
+    <div class="fighter">
+      <div class="fighter-label">🤠 你</div>
+      <div class="char-wrap">
+        <div class="bubble"       id="pbubble"></div>
+        <span class="char"        id="pchar">🤠</span>
+      </div>
+      <div class="bullets-bar" id="pbullets"></div>
+    </div>
+
+    <div class="vs">VS</div>
+
+    <div class="fighter">
+      <div class="fighter-label">电脑 🤖</div>
+      <div class="char-wrap">
+        <div class="think-bubble" id="cthink">思考中…</div>
+        <div class="bubble"       id="cbubble"></div>
+        <span class="char"        id="cchar">🤖</span>
+      </div>
+      <div class="bullets-bar" id="cbullets"></div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div class="result-box" id="resultBox">⬇️ 选择你的行动！</div>
+
+  <!-- Action buttons -->
+  <div class="actions">
+    <button class="btn btn-load"   id="btn-load"   onclick="act('load')">🔫 装弹 <span class="key-badge">1</span></button>
+    <button class="btn btn-defend" id="btn-defend" onclick="act('defend')">🛡️ 防御 <span class="key-badge">2</span></button>
+    <button class="btn btn-shoot"  id="shootBtn"   onclick="act('shoot')" disabled>💥 射击 <span class="key-badge">3</span></button>
+  </div>
+
+</div>
+
+<!-- Pause overlay -->
+<div id="pauseOverlay">
+  <div class="pause-card">
+    <div class="pause-icon">⏸</div>
+    <div class="pause-label">游戏暂停</div>
+    <div class="pause-hint">再按一次暂停键可继续</div>
+    <div class="pause-actions">
+      <button class="btn-pause-action btn-pause-rules"  onclick="openRules()">📋 查看规则</button>
+      <button class="btn-pause-action btn-pause-resume" onclick="togglePause()">▶ 继续游戏</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rules modal -->
+<div id="rulesOverlay" onclick="closeRulesOnBg(event)">
+  <div class="rules-card">
+    <div class="rules-title">📋 游戏规则</div>
+
+    <div class="rule-row">
+      <div class="rule-icon">🔫</div>
+      <div class="rule-text"><b>装弹</b> — 获得 1 颗子弹。初始没有子弹，必须先装弹才能射击。</div>
+    </div>
+    <div class="rule-row">
+      <div class="rule-icon">🛡️</div>
+      <div class="rule-text"><b>防御</b> — 格挡本回合所有来袭子弹，防御成功则安然无事。</div>
+    </div>
+    <div class="rule-row">
+      <div class="rule-icon">💥</div>
+      <div class="rule-text"><b>射击</b> — 消耗 1 颗子弹向对手开枪。没有子弹时无法射击。</div>
+    </div>
+
+    <hr class="rules-divider">
+
+    <div class="rule-row">
+      <div class="rule-icon">⚖️</div>
+      <div class="rule-text">
+        对方射击而你<b>未防御</b> → 你输<br>
+        你射击而对方<b>未防御</b> → 对方输<br>
+        双方同时中弹 → <b>平局</b>
+      </div>
+    </div>
+
+    <hr class="rules-divider">
+    <div class="rules-note">⏱ 每回合限时 <b>10 秒</b>，超时自动选择防御</div>
+
+    <button class="btn-close-rules" onclick="closeRules()">✓ 明白了！</button>
+  </div>
+</div>
+
+<!-- End overlay -->
+<div id="endOverlay">
+  <div class="end-card">
+    <div class="end-emo"   id="endEmo"></div>
+    <div class="end-title" id="endTitle"></div>
+    <div class="end-sub"   id="endSub"></div>
+    <button class="btn-restart" onclick="restart()">🔄 再来一局</button>
+  </div>
+</div>
+
+<script>
+  // ── State ─────────────────────────────────────────────────────
+  const G = { pb:0, cb:0, round:1, busy:false, paused:false };
+
+  // ── Timer ─────────────────────────────────────────────────────
+  let timerTick = null;
+  let timeLeft  = 10;
+
+  function startTimer(from = 10) {
+    timeLeft = from;
+    refreshTimer();
+    timerTick = setInterval(() => {
+      timeLeft--;
+      refreshTimer();
+      if (timeLeft <= 0) { stopTimer(); act('defend'); }
+    }, 1000);
+  }
+  function stopTimer() { clearInterval(timerTick); timerTick = null; }
+  function refreshTimer() {
+    const pct = (timeLeft / 10) * 100;
+    const bar = document.getElementById('timerBar');
+    bar.style.width = pct + '%';
+    bar.className   = 'timer-bar' + (timeLeft <= 3 ? ' danger' : timeLeft <= 6 ? ' warn' : '');
+    document.getElementById('timerNum').textContent = timeLeft;
+  }
+
+  // ── Pause ─────────────────────────────────────────────────────
+  let pausedAt = 10;
+
+  function togglePause() {
+    if (G.busy) return;
+    G.paused = !G.paused;
+    const btn = document.getElementById('pauseBtn');
+    const ov  = document.getElementById('pauseOverlay');
+    if (G.paused) {
+      stopTimer();
+      pausedAt = timeLeft;
+      setBtns(true);
+      btn.textContent = '▶ 继续';
+      btn.classList.add('active');
+      ov.classList.add('show');
+    } else {
+      ov.classList.remove('show');
+      btn.textContent = '⏸ 暂停';
+      btn.classList.remove('active');
+      setBtns(false);
+      startTimer(pausedAt);
+    }
+  }
+
+  // ── Rules ─────────────────────────────────────────────────────
+  let rulesPausedGame = false;
+
+  function openRules() {
+    if (!G.paused && !G.busy) {
+      // Auto-pause while reading rules
+      rulesPausedGame = true;
+      stopTimer(); pausedAt = timeLeft; setBtns(true);
+    } else {
+      rulesPausedGame = false;
+    }
+    document.getElementById('rulesOverlay').classList.add('show');
+  }
+  function closeRules() {
+    document.getElementById('rulesOverlay').classList.remove('show');
+    if (rulesPausedGame && !G.paused && !G.busy) {
+      setBtns(false);
+      startTimer(pausedAt);
+    }
+    rulesPausedGame = false;
+  }
+  function closeRulesOnBg(e) {
+    if (e.target === document.getElementById('rulesOverlay')) closeRules();
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────
+  const delay = ms => new Promise(r => setTimeout(r, ms));
+
+  function setMsg(html) { document.getElementById('resultBox').innerHTML = html; }
+
+  function setBtns(off) {
+    document.querySelectorAll('.btn').forEach(b => b.disabled = off);
+    if (!off) document.getElementById('shootBtn').disabled = G.pb === 0;
+  }
+
+  function screenFlash(color) {
+    const el = document.getElementById('flash');
+    el.className = color;
+    setTimeout(() => el.className = '', 450);
+  }
+
+  function charAnim(id, cls) {
+    const el = document.getElementById(id);
+    el.classList.remove('anim-bounce','anim-shake','anim-recoil');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    setTimeout(() => el.classList.remove(cls), 550);
+  }
+
+  function showBubble(id, text) {
+    const el = document.getElementById(id);
+    el.textContent = text; el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  function showThink(on) {
+    document.getElementById('cthink').classList.toggle('show', on);
+  }
+
+  function renderBullets() {
+    ['p','c'].forEach(s => {
+      const el = document.getElementById(s + 'bullets');
+      const n  = s === 'p' ? G.pb : G.cb;
+      el.innerHTML = n === 0
+        ? '<span class="no-ammo">无子弹</span>'
+        : Array(n).fill('<span class="bullet-dot">🟡</span>').join('');
+    });
+    document.getElementById('roundBadge').textContent = `第 ${G.round} 回合`;
+    document.getElementById('shootBtn').disabled = G.pb === 0;
+  }
+
+  // ── Projectile ────────────────────────────────────────────────
+  function getCenter(id) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return { x: r.left + r.width/2, y: r.top + r.height/2 };
+  }
+
+  function fireBullet(fromId, toId) {
+    const f = getCenter(fromId), t = getCenter(toId);
+    const el = document.createElement('div');
+    el.className = 'proj' + (t.x < f.x ? ' rtl' : '');
+    el.style.cssText = `left:${f.x}px;top:${f.y}px;`;
+    document.body.appendChild(el);
+    return new Promise(res => {
+      const a = el.animate(
+        [{ left: f.x+'px', top: f.y+'px' },
+         { left: t.x+'px', top: t.y+'px' }],
+        { duration: 510, easing: 'ease-in', fill: 'forwards' }
+      );
+      a.onfinish = () => { res({ el, tx: t.x, ty: t.y }); };
+    });
+  }
+
+  function spawnImpact(x, y, emoji) {
+    const el = document.createElement('div');
+    el.className = 'impact'; el.textContent = emoji;
+    el.style.cssText = `left:${x}px;top:${y}px;`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 580);
+  }
+  function spawnSpark(x, y) {
+    const el = document.createElement('div');
+    el.className = 'spark'; el.textContent = '✨';
+    el.style.cssText = `left:${x}px;top:${y}px;`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 480);
+  }
+
+  // ── Shield ────────────────────────────────────────────────────
+  function spawnShield(charId) {
+    const c = getCenter(charId);
+    const el = document.createElement('div');
+    el.className = 'shield-obj'; el.textContent = '🛡️';
+    el.style.cssText = `left:${c.x}px;top:${c.y}px;`;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      el.style.transform = 'translate(-50%,-50%) scale(1.2)';
+      setTimeout(() => el.style.transform = 'translate(-50%,-50%) scale(1)', 250);
+    }));
+    return {
+      cx: c.x, cy: c.y,
+      flashBlock() {
+        el.style.filter = 'drop-shadow(0 0 20px rgba(255,255,80,1)) brightness(2.2)';
+        setTimeout(() => el.style.filter = 'drop-shadow(0 0 10px rgba(80,180,255,0.9))', 200);
+      },
+      remove() {
+        el.style.transform = 'translate(-50%,-50%) scale(0)';
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 260);
+      }
+    };
+  }
+
+  // ── AI ────────────────────────────────────────────────────────
+  function aiChoose() {
+    if (G.cb === 0) return 'load';
+    const r = Math.random();
+    return G.pb > 0
+      ? (r < 0.37 ? 'shoot' : r < 0.71 ? 'defend' : 'load')
+      : (r < 0.50 ? 'shoot' : r < 0.68 ? 'defend' : 'load');
+  }
+
+  // ── Action entry point ────────────────────────────────────────
+  function act(pa) {
+    if (G.busy || G.paused || (pa === 'shoot' && G.pb === 0)) return;
+    G.busy = true;
+    stopTimer();
+    showThink(false);
+    setBtns(true);
+    setMsg('⏳ 双方出手中…');
+    const ca = aiChoose();
+    setTimeout(() => runRound(pa, ca), 480);
+  }
+
+  // ── Round resolution ──────────────────────────────────────────
+  async function runRound(pa, ca) {
+    const playerHit   = ca === 'shoot' && pa !== 'defend';
+    const computerHit = pa === 'shoot' && ca !== 'defend';
+
+    if (pa === 'load')  G.pb++;
+    if (ca === 'load')  G.cb++;
+    if (pa === 'shoot') G.pb--;
+    if (ca === 'shoot') G.cb--;
+
+    const ACT = { load:'🔫 装弹', defend:'🛡️ 防御', shoot:'💥 射击' };
+
+    // Phase 1 — instant feedback
+    showBubble('pbubble', ACT[pa]);
+    if (pa === 'load') charAnim('pchar', 'anim-bounce');
+    if (ca === 'load') charAnim('cchar', 'anim-bounce');
+
+    // Phase 2 — shields appear immediately
+    let pShield = null, cShield = null;
+    if (pa === 'defend') pShield = spawnShield('pchar');
+    if (ca === 'defend') cShield = spawnShield('cchar');
+
+    await delay(170);
+
+    // Phase 3 — fire bullets
+    const jobs = [];
+
+    if (pa === 'shoot') {
+      charAnim('pchar', 'anim-recoil');
+      jobs.push(fireBullet('pchar', 'cchar').then(({ el, tx, ty }) => {
+        el.remove();
+        if (computerHit) spawnImpact(tx, ty, '💥');
+        else { spawnSpark(tx - 8, ty - 8); if (cShield) cShield.flashBlock(); }
+      }));
+    }
+    if (ca === 'shoot') {
+      charAnim('cchar', 'anim-recoil');
+      jobs.push(fireBullet('cchar', 'pchar').then(({ el, tx, ty }) => {
+        el.remove();
+        if (playerHit) spawnImpact(tx, ty, '💥');
+        else { spawnSpark(tx + 8, ty - 8); if (pShield) pShield.flashBlock(); }
+      }));
+    }
+
+    await Promise.all(jobs);
+    await delay(200);
+
+    // Phase 4 — hit effects
+    if (playerHit)   { charAnim('pchar', 'anim-shake'); screenFlash('red'); }
+    if (computerHit) { charAnim('cchar', 'anim-shake'); screenFlash('blue'); }
+
+    await delay(320);
+
+    if (pShield) pShield.remove();
+    if (cShield) cShield.remove();
+
+    // Reveal computer action
+    showBubble('cbubble', ACT[ca]);
+
+    // Phase 5 — result
+    renderBullets();
+    setMsg(buildMsg(pa, ca, playerHit, computerHit));
+
+    if (playerHit || computerHit) {
+      await delay(1500);
+      showEnd(playerHit, computerHit);
+    } else {
+      G.round++;
+      await delay(1400);
+      G.busy = false;
+      setBtns(false);
+      renderBullets();
+      setMsg('⬇️ 选择你的行动！');
+      showThink(true);
+      startTimer();
+    }
+  }
+
+  // ── Result message ────────────────────────────────────────────
+  function buildMsg(pa, ca, ph, ch) {
+    if (ph && ch)  return '双方同时开枪，无人防御 — 同归于尽！💀💀';
+    if (ch)        return '你的子弹命中了电脑！⚡ 完美一击！';
+    if (ph) {
+      if (pa === 'load')  return '你在装弹时被电脑偷袭！来不及了… 💀';
+      if (pa === 'shoot') return '双方互相开枪，你未能格挡 — 你中弹了！💀';
+      return '你中弹了！💀';
+    }
+    const parts = [];
+    if (pa === 'shoot' && ca === 'defend') parts.push('你射击，被电脑格挡了！🛡️');
+    if (ca === 'shoot' && pa === 'defend') parts.push('电脑射击，被你格挡！🛡️✨');
+    if (pa === 'load')  parts.push('你成功装弹 🔫');
+    if (ca === 'load' && pa !== 'shoot') parts.push('电脑也在装弹。');
+    if (pa === 'defend' && ca !== 'shoot') parts.push('你防御，但对方没有射击。');
+    if (ca === 'defend' && pa !== 'shoot') parts.push('电脑防御，双方相持。');
+    return parts.join(' ') || '双方皆在备战，对峙继续…';
+  }
+
+  // ── End screen ────────────────────────────────────────────────
+  function showEnd(ph, ch) {
+    let emo, title, sub;
+    if (!ph && ch) {
+      emo = '🏆'; title = '你赢了！';
+      sub = `经过 ${G.round} 个回合，你击败了电脑！`;
+      document.getElementById('pchar').textContent = '🥳';
+      document.getElementById('cchar').classList.add('dead');
+    } else if (ph && !ch) {
+      emo = '💀'; title = '你输了…';
+      sub = `第 ${G.round} 回合你中弹倒下，电脑获胜。`;
+      document.getElementById('cchar').textContent = '😎';
+      document.getElementById('pchar').classList.add('dead');
+    } else {
+      emo = '🤝'; title = '平局！';
+      sub = `第 ${G.round} 回合双方同时中弹，势均力敌！`;
+      document.getElementById('pchar').classList.add('dead');
+      document.getElementById('cchar').classList.add('dead');
+    }
+    document.getElementById('endEmo').textContent   = emo;
+    document.getElementById('endTitle').textContent = title;
+    document.getElementById('endSub').textContent   = sub;
+    document.getElementById('endOverlay').classList.add('show');
+  }
+
+  // ── Restart ───────────────────────────────────────────────────
+  function restart() {
+    stopTimer();
+    G.pb = 0; G.cb = 0; G.round = 1; G.busy = false; G.paused = false;
+    ['pchar','cchar'].forEach(id => {
+      const el = document.getElementById(id);
+      el.className = 'char';
+    });
+    document.getElementById('pchar').textContent = '🤠';
+    document.getElementById('cchar').textContent = '🤖';
+    document.getElementById('endOverlay').classList.remove('show');
+    document.getElementById('pauseOverlay').classList.remove('show');
+    const pb = document.getElementById('pauseBtn');
+    pb.textContent = '⏸ 暂停'; pb.classList.remove('active');
+    setMsg('⬇️ 选择你的行动！');
+    renderBullets(); setBtns(false);
+    showThink(true);
+    startTimer();
+  }
+
+  // ── Keyboard shortcuts ────────────────────────────────────────
+  const KEY_MAP = { '1': 'load', '2': 'defend', '3': 'shoot' };
+  const BTN_ID  = { load: 'btn-load', defend: 'btn-defend', shoot: 'shootBtn' };
+
+  document.addEventListener('keydown', e => {
+    const action = KEY_MAP[e.key];
+    if (!action) return;
+    const btnEl = document.getElementById(BTN_ID[action]);
+    if (!btnEl || btnEl.disabled) return;
+    // Visual press
+    btnEl.classList.add('key-active');
+    setTimeout(() => btnEl.classList.remove('key-active'), 150);
+    act(action);
+  });
+
+  // ── Init ──────────────────────────────────────────────────────
+  renderBullets();
+  showThink(true);
+  startTimer();
+</script>
+</body>
+</html>
